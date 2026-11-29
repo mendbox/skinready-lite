@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Genuine frames for the SkinReady Lite media: Quaternius Adventurer (CC0, 13,751 vertices, its own rig, its weights
-removed), skinned by SkinReady Lite (bind.auto_skin, the add-on's own Balanced settings), then a natural wave.
+"""Genuine frames for the SkinReady Lite media: "Peter a stylized character" by nitul656 (CC-BY-4.0, Sketchfab,
+10,729 vertices, its own Mixamo-style rig, its weights removed), skinned by SkinReady Lite (bind.auto_skin, the add-on's own Balanced settings), then a natural wave.
   blender -b --factory-startup --python docs/media/src/render_lite_media.py -- <out dir> [test]"""
 import math
 import os
@@ -16,7 +16,7 @@ sys.path.insert(0, REPO)
 import skinready_lite  # noqa: E402
 from skinready_lite import bind, io_groups  # noqa: E402
 
-MODEL = os.path.join(os.path.dirname(REPO), "skinready-corpus", "stock_q_adventurer", "model.glb")
+MODEL = os.path.join(os.path.dirname(REPO), "skinready", "corpus-extra", "sf_peter", "model.glb")
 OUT = sys.argv[sys.argv.index("--") + 1]
 TEST = "test" in sys.argv
 os.makedirs(OUT, exist_ok=True)
@@ -27,6 +27,9 @@ PAL = np.array([[0.95, 0.35, 0.25], [0.25, 0.6, 0.95], [0.98, 0.75, 0.2], [0.35,
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=MODEL)
 sc = bpy.context.scene
+for o in list(sc.objects):                        # stray helper sphere, not part of the character
+    if o.type == 'MESH' and o.name.startswith('Icosphere'):
+        bpy.data.objects.remove(o)
 arm = next(o for o in sc.objects if o.type == 'ARMATURE')
 objs = [o for o in sc.objects if o.type == 'MESH']
 for pb in arm.pose.bones:
@@ -80,13 +83,11 @@ def find(*keys):
 
 
 # the character's left arm (+X), the side nearer the camera
-UP = find("upperarm", ".l") if any("upperarm" in b.name.lower() for b in arm.data.bones) else find("arm", "l")
-LO = find("lowerarm", ".l")
-HAND = find("wrist", ".l") if any("wrist" in b.name.lower() for b in arm.data.bones) else find("hand", "l")
+UP, LO, HAND = find("leftarm"), find("leftforearm"), find("lefthand_")
 print("NUM arm bones", UP, LO, HAND)
 UP_T = Vector((0.93, -0.30, 0.10)).normalized()      # out to the side, a little forward, just above shoulder height
 LO_T = Vector((0.12, -0.18, 1.0)).normalized()       # forearm up: elbow ~80 degrees
-UP_R, LO_R = find("upperarm", ".r"), find("lowerarm", ".r")
+UP_R, LO_R = find("rightarm"), find("rightforearm")
 DOWN_R = Vector((-0.22, 0.02, -1.0)).normalized()
 DOWN_L = Vector((0.22, 0.02, -1.0)).normalized()
 print("NUM elbow angle", round(math.degrees(UP_T.angle(LO_T)), 1))
@@ -122,14 +123,14 @@ def colours(on):
             a = me.color_attributes.get("SRW") or me.color_attributes.new("SRW", 'FLOAT_COLOR', 'POINT')
             a.data.foreach_set("color", np.concatenate([c, np.ones((len(c), 1))], 1).astype(np.float32).ravel())
             me.color_attributes.active_color = a
-    sc.display.shading.color_type = 'VERTEX' if on else 'MATERIAL'
+    sc.display.shading.color_type = 'VERTEX' if on else 'TEXTURE'
 
 
 # render setup: Workbench, studio light, the model's own colours, navy background like the covers
 sc.render.engine = 'BLENDER_WORKBENCH'
 sh = sc.display.shading
 sh.light = 'STUDIO'
-sh.color_type = 'MATERIAL'
+sh.color_type = 'TEXTURE'
 sh.show_cavity = True
 sh.cavity_type = 'BOTH'
 sh.show_shadows = True

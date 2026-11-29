@@ -13,7 +13,7 @@ FR = sys.argv[1]
 FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 WHITE, ORANGE, DIM, GREEN = (232, 240, 250), (255, 138, 31), (140, 165, 195), (120, 220, 140)
 TOP, BOT = (20, 58, 92), (5, 13, 22)
-CREDIT = "Model: Adventurer by Quaternius, CC0"
+CREDIT = "Model: Peter by nitul656, CC-BY 4.0"
 
 
 def f(px):
