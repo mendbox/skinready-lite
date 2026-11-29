@@ -129,6 +129,8 @@ def build(fx):
     arm = make_armature("Rig", fx["bones"])
     select(objs)
     bpy.context.scene.skinready_lite.armature = arm
+    if hasattr(bpy.context.scene, "skinready"):          # the paid add-on, when on: its own Armature field
+        bpy.context.scene.skinready.armature = arm
     bpy.context.view_layer.update()
     return objs, arm
 

@@ -4,7 +4,7 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/mendbox/skinready-lite)](https://github.com/mendbox/skinready-lite/releases/latest)
 
-![SkinReady: auto skinning and automatic weights in Blender](docs/media/skinready-cover.png)
+![SkinReady Lite: free auto skinning and automatic weights in Blender](docs/media/skinready-lite-cover.png)
 
 SkinReady Lite is a free, open-source Blender add-on that makes the skin weights for a character with one button. Select the character meshes and the armature, press **Auto Skin**: every vertex gets weights, also on meshes with holes, overlapping shells and loose parts, where Blender's "With Automatic Weights" (bone heat) fails with "Bone Heat Weighting: failed to find solution for one or more bones". Lite skins characters of up to **15,000 vertices** per run: low-poly and stylized game characters. For Blender 4.2 LTS, 4.5 LTS and 5.x.
 
@@ -15,6 +15,9 @@ SkinReady Lite is a free, open-source Blender add-on that makes the skin weights
 **Get the full SkinReady: no vertex limit (AI-generated meshes, scans, high-poly characters), presets, Test Pose, weight Cleanup and a Unity / Unreal / Godot Engine Check → [Gumroad](https://mendbox.gumroad.com/l/skinready)**
 
 ## What Lite does
+
+![SkinReady Lite skins a 13,751-vertex game character in one click, then the character waves](docs/media/skinready-lite-demo.gif)
+*Real SkinReady Lite output: Auto Skin on Quaternius' Adventurer (CC0, 13,751 vertices, its own rig) with the Lite settings, then a wave pose. First frame: the weights; then the arm, elbow and shoulder bending with no hand edits.*
 
 ### Works where bone heat fails
 
