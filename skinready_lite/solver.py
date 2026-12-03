@@ -71,6 +71,14 @@ DEFAULTS = {
     # Helper joints with the real bone under them at the same point (glTF X_scaleCompensation) get
     # no weights, see weights.pass_through_bones().
     "pass_through_bones": True,
+    # A character made of closed pieces that touch (torso, arms, legs as separate shells): a bone
+    # that runs inside one piece only keeps its weight on the other pieces near the joint between
+    # them and nowhere else, see parts.isolation(). An arm that hangs against the ribs no longer
+    # pulls the side of the torso along.
+    "part_isolation": True,
+    "part_reach": 1.0,           # full weight within this many limb radii of the joint
+    "part_fade": 2.0,            # no weight beyond this many
+    "part_fill": 0.2,            # a row left with less than this takes the distance kernel of its own bones
     # A root joint that carries the whole rig from the ground (no parent, one child, and that child
     # branches: the hips) and lies mostly outside the mesh, between the legs, gets no weights. Its
     # made-up length reaches into the pelvis, and the crotch would stay behind when the hips move.
