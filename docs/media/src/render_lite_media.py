@@ -3,7 +3,7 @@
 skinned by SkinReady Lite (bind.auto_skin default settings), its Mixamo dance action then played driven by OUR weights.
 The raw action is never shipped, only rendered frames.
   blender -b --factory-startup --python docs/media/src/render_lite_media.py -- <out dir> survey|final|hero [start end step]
-Media: "final 72 192 1" then "hero 120 120 1" into the same out dir"""
+Media: "final 72 192 1" then "hero 106 106 1" into the same out dir"""
 import math
 import os
 import sys
