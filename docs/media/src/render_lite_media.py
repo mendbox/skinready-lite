@@ -5,7 +5,6 @@ The raw action is never shipped, only rendered frames.
   blender -b --factory-startup --python docs/media/src/render_lite_media.py -- <out dir> survey|final|hero [start end step]
 Media: "final 72 192 1" then "hero 84 84 1" into the same out dir"""
 import math
-import re
 import os
 import sys
 
@@ -37,29 +36,6 @@ for o in list(sc.objects):
 arm = next(o for o in sc.objects if o.type == 'ARMATURE')
 objs = [o for o in sc.objects if o.type == 'MESH']
 
-# The glb import leaves junk leaf joints (HeadTop_End, finger tips, Thumb1 at the world origin, leaf bones 100+ long):
-# tidy the rig itself, keeping every bone's orientation so the shipped dance still drives it correctly.
-bpy.context.view_layer.objects.active = arm
-bpy.ops.object.mode_set(mode='EDIT')
-EB = arm.data.edit_bones
-for eb in list(EB):
-    n = eb.name
-    if n == "_rootJoint" or "HeadTop_End" in n or re.search(r"4_\d+$", n):
-        eb.use_deform = False
-for eb in list(EB):
-    n = eb.name
-    if "Thumb1" in n:
-        t2 = next(c for c in eb.children if "Thumb2" in c.name)
-        hand = eb.parent
-        eb.head = hand.head + (t2.head - hand.head) * 0.35
-        eb.tail = t2.head
-    elif "Head_05" in n:
-        eb.length = 23.0
-for eb in list(EB):
-    n = eb.name
-    if re.search(r"(Thumb3|Index3|Middle3|Ring3|Pinky3)_", n) and eb.length > 12:
-        eb.length = max(1.5, eb.parent.length * 0.9)
-bpy.ops.object.mode_set(mode='OBJECT')
 action = arm.animation_data.action
 arm.animation_data.action = None
 for pb in arm.pose.bones:
@@ -85,7 +61,8 @@ for o in objs:
     unw += int((w.sum(1) < 0.999).sum())
 print("NUM unweighted", unw)
 arm.animation_data.action = action
-# the broken thumb root joint cannot take the dance's thumb curves: the thumbs ride rigidly with the hands
+# the imported thumb root joint sits at the armature origin and its dance curves throw the thumbs far off the hands:
+# without them the thumbs ride rigidly with the hands (render-only workaround, the weights are untouched)
 for layer in action.layers:
     for strip in layer.strips:
         for bag in strip.channelbags:

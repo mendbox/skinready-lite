@@ -1,9 +1,10 @@
 """(Dancer girl by vaess, CC BY 4.0; Mixamo dance played on the Lite weights.)
 SkinReady Lite covers + demo GIF from the genuine frames of render_lite_media.py (Mendbox style: navy gradient,
 big name, big orange benefit line, one result image, 8 % margins; GIF text only in the top band, never over footage).
-  python3 docs/media/src/make_lite_media.py <frames dir>  -> docs/media/skinready-lite-*.png / .gif"""
+  python3 docs/media/src/make_lite_media.py <frames dir>  -> docs/media/skinready-lite-*.png / .gif / .mp4"""
 import glob
 import os
+import subprocess
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
@@ -63,7 +64,7 @@ def wide(W, H, fn):
     name(d, x, H * 0.08, 150 * s)
     d.text((x + 4 * s, H * 0.30), "FREE", font=f(96 * s), fill=GREEN)
     y = H * 0.45
-    for line in ("Auto skinning", "in one click"):
+    for line in ("Auto skinning", "for Blender"):
         d.text((x + 4 * s, y), line, font=f(92 * s), fill=ORANGE)
         y += 112 * s
     d.text((x + 6 * s, H * 0.72), "Characters up to 15,000 vertices", font=f(50 * s), fill=WHITE)
@@ -114,7 +115,7 @@ def gif():
         d.text((W / 2, 68), sub, font=f(20), fill=WHITE, anchor="mm")
         return fr.convert("P", palette=Image.ADAPTIVE, colors=255, dither=Image.Dither.NONE)
 
-    frames.append(frame(os.path.join(FR, "w_00.png"), "Auto Skin: one click", "SkinReady Lite weights, 9,509 vertices"))
+    frames.append(frame(os.path.join(FR, "w_00.png"), "Auto Skin weights", "SkinReady Lite weights, 9,509 vertices"))
     durs.append(1800)
     for p in DANCE:
         frames.append(frame(p, "Ready to animate", "Free for characters up to 15,000 vertices"))
@@ -125,7 +126,24 @@ def gif():
     print("gif", os.path.getsize(path))
 
 
+def mp4():
+    """The dance frames over the navy gradient, no text, 1080x1350 at 20 fps."""
+    W, H = 1080, 1350
+    base = background(W, H)
+    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H),
+                            "-r", "20", "-i", "-", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                            "-movflags", "+faststart", os.path.join(OUT, "skinready-lite-dance.mp4")], stdin=subprocess.PIPE)
+    for n in range(72, 169):
+        im = Image.open(os.path.join(FR, "d_%03d.png" % n)).convert("RGBA").resize((W, H), Image.LANCZOS)
+        fr = base.copy()
+        fr.paste(im, (0, 0), im)
+        enc.stdin.write(fr.tobytes())
+    enc.stdin.close()
+    assert enc.wait() == 0
+
+
 wide(2400, 1200, "skinready-lite-cover.png")
 wide(1280, 720, "skinready-lite-cover-1280x720.png")
 square(1000, "skinready-lite-cover-square.png")
 gif()
+mp4()
