@@ -1,4 +1,5 @@
-"""SkinReady Lite covers + demo GIF from the genuine frames of render_lite_media.py (Mendbox style: navy gradient,
+"""(Dancer girl by vaess, CC BY 4.0; Mixamo dance played on the Lite weights.)
+SkinReady Lite covers + demo GIF from the genuine frames of render_lite_media.py (Mendbox style: navy gradient,
 big name, big orange benefit line, one result image, 8 % margins; GIF text only in the top band, never over footage).
   python3 docs/media/src/make_lite_media.py <frames dir>  -> docs/media/skinready-lite-*.png / .gif"""
 import glob
@@ -13,7 +14,7 @@ FR = sys.argv[1]
 FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 WHITE, ORANGE, DIM, GREEN = (232, 240, 250), (255, 138, 31), (140, 165, 195), (120, 220, 140)
 TOP, BOT = (20, 58, 92), (5, 13, 22)
-CREDIT = "Model: Peter by nitul656, CC-BY 4.0"
+CREDIT = "Model: Dancer girl by vaess, CC BY 4.0"
 
 
 def f(px):
@@ -47,7 +48,7 @@ def name(d, x, y, px, anchor="la"):
 
 
 def hero():
-    return crop_alpha(Image.open(os.path.join(FR, "hero_wave_big.png")).convert("RGBA"))
+    return crop_alpha(Image.open(os.path.join(FR, "hero_084.png")).convert("RGBA"))
 
 
 def wide(W, H, fn):
@@ -55,7 +56,7 @@ def wide(W, H, fn):
     h = hero()
     ih = int(H * 0.86)
     img = h.resize((round(h.width * ih / h.height), ih), Image.LANCZOS)
-    bg.paste(img, (int(W * 0.77 - img.width / 2), int(H * 0.07)), img)
+    bg.paste(img, (int(W * (0.77 if W / H >= 1.9 else 0.82) - img.width / 2), int(H * 0.07)), img)
     d = ImageDraw.Draw(bg)
     s = H / 1080
     x = W * 0.08 if W / H < 1.9 else H * 0.16
@@ -92,7 +93,8 @@ def gif():
     base = background(W, H)
     frames, durs = [], []
 
-    paths = [os.path.join(FR, "w_00.png")] + sorted(glob.glob(os.path.join(FR, "f_*.png")))
+    DANCE = [os.path.join(FR, "d_%03d.png" % n) for n in range(72, 169, 2)]
+    paths = [os.path.join(FR, "w_00.png")] + DANCE
     box = None
     for p in paths:                                  # one crop for every frame: the union of the character
         b = Image.open(p).split()[3].point(lambda v: 255 if v > 20 else 0).getbbox()
@@ -112,11 +114,11 @@ def gif():
         d.text((W / 2, 68), sub, font=f(20), fill=WHITE, anchor="mm")
         return fr.convert("P", palette=Image.ADAPTIVE, colors=255, dither=Image.Dither.NONE)
 
-    frames.append(frame(os.path.join(FR, "w_00.png"), "Auto Skin: one click", "SkinReady Lite weights, 13,751 vertices"))
+    frames.append(frame(os.path.join(FR, "w_00.png"), "Auto Skin: one click", "SkinReady Lite weights, 9,509 vertices"))
     durs.append(1800)
-    for p in sorted(glob.glob(os.path.join(FR, "f_*.png"))):
+    for p in DANCE:
         frames.append(frame(p, "Ready to animate", "Free for characters up to 15,000 vertices"))
-        durs.append(80)
+        durs.append(100)
     durs[-1] = 900
     path = os.path.join(OUT, "skinready-lite-demo.gif")
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=durs, loop=0, optimize=True)

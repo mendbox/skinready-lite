@@ -1,41 +1,69 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Genuine frames for the SkinReady Lite media: "Peter a stylized character" by nitul656 (CC-BY-4.0, Sketchfab,
-10,729 vertices, its own Mixamo-style rig, its weights removed), skinned by SkinReady Lite (bind.auto_skin, the add-on's own Balanced settings), then a natural wave.
-  blender -b --factory-startup --python docs/media/src/render_lite_media.py -- <out dir> [test]"""
+"""SkinReady Lite media: "Dancer girl" by vaess (CC-BY-4.0, Sketchfab, https://skfb.ly/6Rs7C), shipped weights removed,
+skinned by SkinReady Lite (bind.auto_skin default settings), its Mixamo dance action then played driven by OUR weights.
+The raw action is never shipped, only rendered frames.
+  blender -b --factory-startup --python docs/media/src/render_lite_media.py -- <out dir> survey|final|hero [start end step]
+Media: "final 72 192 1" then "hero 84 84 1" into the same out dir"""
 import math
+import re
 import os
 import sys
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, REPO)
-import skinready_lite  # noqa: E402
 from skinready_lite import bind, io_groups  # noqa: E402
 
-MODEL = os.path.join(os.path.dirname(REPO), "skinready", "corpus-extra", "sf_peter", "model.glb")
-OUT = sys.argv[sys.argv.index("--") + 1]
-TEST = "test" in sys.argv
+MODEL = os.path.join(os.path.dirname(REPO), "skinready", "corpus-extra", "dancer_girl", "dancer_girl.glb")
+args = sys.argv[sys.argv.index("--") + 1:]
+OUT, MODE = args[0], args[1]
+F0, F1, STEP = (int(x) for x in args[2:5]) if len(args) >= 5 else (0, 383, 8)
 os.makedirs(OUT, exist_ok=True)
-RES = (720, 900)
+RES = {"final": (720, 900), "hero": (1800, 2250)}.get(MODE, (360, 450))
 PAL = np.array([[0.95, 0.35, 0.25], [0.25, 0.6, 0.95], [0.98, 0.75, 0.2], [0.35, 0.85, 0.45], [0.75, 0.4, 0.9],
                 [0.2, 0.85, 0.85], [0.95, 0.5, 0.75], [0.6, 0.75, 0.25], [0.95, 0.6, 0.3], [0.45, 0.45, 0.95]])
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=MODEL)
 sc = bpy.context.scene
-for o in list(sc.objects):                        # stray helper sphere, not part of the character
+sc.render.fps = 24
+for o in list(sc.objects):
     if o.type == 'MESH' and o.name.startswith('Icosphere'):
         bpy.data.objects.remove(o)
 arm = next(o for o in sc.objects if o.type == 'ARMATURE')
 objs = [o for o in sc.objects if o.type == 'MESH']
+
+# The glb import leaves junk leaf joints (HeadTop_End, finger tips, Thumb1 at the world origin, leaf bones 100+ long):
+# tidy the rig itself, keeping every bone's orientation so the shipped dance still drives it correctly.
+bpy.context.view_layer.objects.active = arm
+bpy.ops.object.mode_set(mode='EDIT')
+EB = arm.data.edit_bones
+for eb in list(EB):
+    n = eb.name
+    if n == "_rootJoint" or "HeadTop_End" in n or re.search(r"4_\d+$", n):
+        eb.use_deform = False
+for eb in list(EB):
+    n = eb.name
+    if "Thumb1" in n:
+        t2 = next(c for c in eb.children if "Thumb2" in c.name)
+        hand = eb.parent
+        eb.head = hand.head + (t2.head - hand.head) * 0.35
+        eb.tail = t2.head
+    elif "Head_05" in n:
+        eb.length = 23.0
+for eb in list(EB):
+    n = eb.name
+    if re.search(r"(Thumb3|Index3|Middle3|Ring3|Pinky3)_", n) and eb.length > 12:
+        eb.length = max(1.5, eb.parent.length * 0.9)
+bpy.ops.object.mode_set(mode='OBJECT')
+action = arm.animation_data.action
+arm.animation_data.action = None
 for pb in arm.pose.bones:
-    pb.matrix_basis = Matrix.Identity(4)
-if arm.animation_data:
-    arm.animation_data.action = None
+    pb.location = (0, 0, 0); pb.rotation_quaternion = (1, 0, 0, 0); pb.rotation_euler = (0, 0, 0); pb.scale = (1, 1, 1)
 for o in objs:                                    # remove the shipped weights: Lite makes new ones
     for m in list(o.modifiers):
         if m.type == 'ARMATURE':
@@ -51,147 +79,92 @@ rep = bind.auto_skin(objs, arm, None)
 print("NUM report", rep.get("summary"), [w.get("id") if isinstance(w, dict) else w for w in rep.get("warnings", [])],
       "time", rep["timings"]["total"])
 names = [b.name for b in arm.data.bones if b.use_deform]
-print("NUM bones", names)
 unw = 0
 for o in objs:
     w = io_groups.read_weights(o, names)
     unw += int((w.sum(1) < 0.999).sum())
 print("NUM unweighted", unw)
+arm.animation_data.action = action
+# the broken thumb root joint cannot take the dance's thumb curves: the thumbs ride rigidly with the hands
+for layer in action.layers:
+    for strip in layer.strips:
+        for bag in strip.channelbags:
+            for fc in [f for f in bag.fcurves if "HandThumb" in f.data_path]:
+                bag.fcurves.remove(fc)
 
-
-def world_dir(name):
-    pb = arm.pose.bones[name]
-    m = arm.matrix_world @ pb.matrix
-    return m.translation.copy(), (m.to_3x3() @ Vector((0, 1, 0))).normalized()
-
-
-def rotate_world(name, q):
-    pb = arm.pose.bones[name]
-    m = arm.matrix_world @ pb.matrix
-    head = m.translation.copy()
-    r = q.to_matrix().to_4x4()
-    pb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(head) @ r @ Matrix.Translation(-head) @ m)
-    bpy.context.view_layer.update()
-
-
-def find(*keys):
-    for b in arm.data.bones:
-        n = b.name.lower()
-        if all(k in n for k in keys):
-            return b.name
-    raise KeyError(keys)
-
-
-# the character's left arm (+X), the side nearer the camera
-UP, LO, HAND = find("leftarm"), find("leftforearm"), find("lefthand_")
-print("NUM arm bones", UP, LO, HAND)
-UP_T = Vector((0.93, -0.30, 0.10)).normalized()      # out to the side, a little forward, just above shoulder height
-LO_T = Vector((0.12, -0.18, 1.0)).normalized()       # forearm up: elbow ~80 degrees
-UP_R, LO_R = find("rightarm"), find("rightforearm")
-DOWN_R = Vector((-0.22, 0.02, -1.0)).normalized()
-DOWN_L = Vector((0.22, 0.02, -1.0)).normalized()
-print("NUM elbow angle", round(math.degrees(UP_T.angle(LO_T)), 1))
-
-
-def wave_pose(t, swing):
-    """t 0..1 blend from rest to the wave; swing in degrees: forearm side-to-side about the forward axis at the elbow"""
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    bpy.context.view_layer.update()
-    for b, tg in ((UP_R, DOWN_R), (LO_R, DOWN_R)):          # the other arm relaxed at the side
-        _h, d = world_dir(b)
-        rotate_world(b, d.rotation_difference(tg))
-    for b, tg in ((UP, DOWN_L), (LO, DOWN_L)):              # the waving arm starts at the side too
-        _h, d = world_dir(b)
-        rotate_world(b, d.rotation_difference(tg))
-    _h, d = world_dir(UP)
-    q = d.rotation_difference(UP_T)
-    rotate_world(UP, Quaternion().slerp(q, t))
-    _h, d = world_dir(LO)
-    q = d.rotation_difference(LO_T)
-    rotate_world(LO, Quaternion().slerp(q, t))
-    if swing:
-        rotate_world(LO, Quaternion(Vector((0, -1, 0)), math.radians(swing) * t))
-
-
-def colours(on):
-    for o in objs:
-        me = o.data
-        if on:
-            w = io_groups.read_weights(o, names)
-            c = np.clip(w @ PAL[np.arange(len(names)) % len(PAL)], 0, 1)
-            a = me.color_attributes.get("SRW") or me.color_attributes.new("SRW", 'FLOAT_COLOR', 'POINT')
-            a.data.foreach_set("color", np.concatenate([c, np.ones((len(c), 1))], 1).astype(np.float32).ravel())
-            me.color_attributes.active_color = a
-    sc.display.shading.color_type = 'VERTEX' if on else 'TEXTURE'
-
-
-# render setup: Workbench, studio light, the model's own colours, navy background like the covers
-sc.render.engine = 'BLENDER_WORKBENCH'
-sh = sc.display.shading
-sh.light = 'STUDIO'
-sh.color_type = 'TEXTURE'
-sh.show_cavity = True
-sh.cavity_type = 'BOTH'
-sh.show_shadows = True
-sh.shadow_intensity = 0.35
-sh.show_object_outline = False
-sc.display.render_aa = '16'
-sc.render.resolution_x, sc.render.resolution_y = RES
+# EEVEE, soft key + fill + rim, transparent film (navy gradient is composited by make_lite_media.py)
+sc.render.engine = 'BLENDER_EEVEE'
 sc.render.film_transparent = True
+sc.render.resolution_x, sc.render.resolution_y = RES
 sc.view_settings.view_transform = 'Standard'
-co = np.concatenate([[(o.matrix_world @ v.co)[:] for v in o.data.vertices] for o in objs])
+sc.eevee.taa_render_samples = 32 if MODE in ("final", "hero") else 8
+w = bpy.data.worlds.new("W"); sc.world = w; w.use_nodes = True
+w.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.65, 0.8, 1)
+w.node_tree.nodes["Background"].inputs[1].default_value = 1.4
+
+
+def light(kind, loc, energy, size, col=(1, 1, 1)):
+    d = bpy.data.lights.new(kind, kind)
+    d.energy = energy; d.color = col
+    if kind == 'AREA':
+        d.size = size
+    ob = bpy.data.objects.new(kind, d)
+    sc.collection.objects.link(ob)
+    ob.location = loc
+    ob.rotation_euler = (Vector((0, 0, 90)) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
+
+
+light('AREA', (90, -220, 260), 180000, 160)
+light('AREA', (-200, -120, 120), 70000, 200, (0.8, 0.9, 1))
+light('AREA', (60, 200, 220), 80000, 160, (1, 0.85, 0.7))
+sc.frame_start, sc.frame_end = 0, 383
+
+frames = list(range(F0, F1 + 1, STEP))
+# camera: fixed, framing the union of the character over the chosen frames
+co = []
+for fr in frames:
+    sc.frame_set(fr)
+    dg = bpy.context.evaluated_depsgraph_get()
+    for o in objs:
+        e = o.evaluated_get(dg)
+        co.append(np.array([(o.matrix_world @ v.co)[:] for v in e.to_mesh().vertices]))
+        e.to_mesh_clear()
+co = np.concatenate(co)
 lo, hi = Vector(co.min(0)), Vector(co.max(0))
-c = (lo + hi) / 2
+print("NUM bbox", lo, hi)
 h = hi.z - lo.z
+c = (lo + hi) / 2
 cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
 sc.collection.objects.link(cam)
 sc.camera = cam
-cam.data.lens = 70
-az, el = math.radians(18), math.radians(6)
-dist = h * 2.55
-tgt = Vector((c.x + h * 0.06, c.y, lo.z + h * 0.55))
+cam.data.lens = 60
+cam.data.clip_start, cam.data.clip_end = 1, 5000
+az, el = math.radians(8), math.radians(4)
+dist = max(h, (hi.x - lo.x) * 1.25) * 2.45
+tgt = Vector((c.x, c.y, lo.z + h * 0.5))
 cam.location = tgt + Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))) * dist
 cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler()
 arm.hide_render = True
-
-
-def shot(path):
-    sc.render.filepath = path
+for fr in frames:
+    sc.frame_set(fr)
+    sc.render.filepath = os.path.join(OUT, ("hero_%03d.png" if MODE == "hero" else "d_%03d.png") % fr)
     bpy.ops.render.render(write_still=True)
-
-
-frames = []
-if TEST:
-    wave_pose(1.0, 0)
-    shot(os.path.join(OUT, "test_wave.png"))
-    wave_pose(1.0, 22)
-    shot(os.path.join(OUT, "test_wave_r.png"))
-    wave_pose(1.0, -22)
-    shot(os.path.join(OUT, "test_wave_l.png"))
-    colours(True)
-    wave_pose(0.0, 0)
-    shot(os.path.join(OUT, "test_weights.png"))
-else:
-    i = 0
-    colours(True)
-    wave_pose(0.0, 0)
-    shot(os.path.join(OUT, "w_00.png"))                      # weights still (held in the GIF)
-    colours(False)
-    for k in range(12):                                     # raise
-        t = k / 11
-        wave_pose(t * t * (3 - 2 * t), 0)
-        shot(os.path.join(OUT, "f_%03d.png" % i)); i += 1
-    for k in range(32):                                     # two waves
-        wave_pose(1.0, 22 * math.sin(2 * math.pi * k / 16))
-        shot(os.path.join(OUT, "f_%03d.png" % i)); i += 1
-    for k in range(10):                                     # lower
-        t = 1 - k / 9
-        wave_pose(t * t * (3 - 2 * t), 0)
-        shot(os.path.join(OUT, "f_%03d.png" % i)); i += 1
-    colours(False)
-    wave_pose(1.0, 0)
-    shot(os.path.join(OUT, "hero_wave.png"))
-    sc.render.resolution_percentage = 250
-    shot(os.path.join(OUT, "hero_wave_big.png"))
+# weights-colour still at rest pose
+if MODE == "final":
+    arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.location = (0, 0, 0); pb.rotation_quaternion = (1, 0, 0, 0)
+    bpy.context.view_layer.update()
+    for o in objs:
+        me = o.data
+        wt = io_groups.read_weights(o, names)
+        cc = np.clip(wt @ PAL[np.arange(len(names)) % len(PAL)], 0, 1)
+        a = me.color_attributes.new("SRW", 'FLOAT_COLOR', 'POINT')
+        a.data.foreach_set("color", np.concatenate([cc, np.ones((len(cc), 1))], 1).astype(np.float32).ravel())
+        me.color_attributes.active_color = a
+    sc.render.engine = 'BLENDER_WORKBENCH'
+    sc.display.shading.light = 'STUDIO'; sc.display.shading.color_type = 'VERTEX'
+    sc.display.render_aa = '16'
+    sc.render.filepath = os.path.join(OUT, "w_00.png")
+    bpy.ops.render.render(write_still=True)
 print("DONE")
