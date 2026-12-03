@@ -24,9 +24,9 @@ SkinReady Lite is a free, open-source Blender add-on that makes the skin weights
 ![Blender automatic weights fail on a character with holes and loose parts; SkinReady weights every vertex](docs/media/skinready-bone-heat-fails.webp)
 *SkinReady solves the weights on a solid voxel version of the character, so holes, overlapping shells, loose parts and non-manifold geometry do not stop it. The animation shows the full version on an AI-generated astronaut of 141,856 vertices: Blender's bone heat left every vertex without weights, SkinReady weighted all of them with the same rig. Lite runs the same solver on characters up to 15,000 vertices.*
 
-### One click, one undo step
+### One button, one undo step
 
-![Blender auto skinning in one click: select the meshes and the armature, press Auto Skin](docs/media/skinready-auto-skin.webp)
+![Blender auto skinning: select the meshes and the armature, press Auto Skin](docs/media/skinready-auto-skin.webp)
 *Auto Skin runs in the background of Blender with a progress line. **Esc** cancels and leaves the mesh as it was. The weights are written in one undo step (Ctrl+Z, Cmd+Z on a Mac). Old vertex groups of the armature's bones are replaced, locked groups and other groups are kept, an Armature modifier is added if there is none.*
 
 ### Ready for game engines
