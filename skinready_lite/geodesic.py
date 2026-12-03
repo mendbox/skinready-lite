@@ -92,6 +92,28 @@ def point_segment_distance(p, a, b):
     return np.linalg.norm(p - (a + t[..., None] * ab), axis=-1)
 
 
+def inside_run(graph, head, tail):
+    """How a bone segment lies in the solid, sampled every half cell: the share of the samples in a
+    solid cell, and the place (0..1 along the bone) of the last sample of the first run of solid
+    samples (a break of one cell does not end the run); None when no sample is in the solid."""
+    h = graph.h
+    head = np.asarray(head, np.float64)
+    tail = np.asarray(tail, np.float64)
+    n = max(1, int(np.ceil(float(np.linalg.norm(tail - head)) / (0.5 * h))))
+    t = np.linspace(0.0, 1.0, n + 1)
+    idx = graph.lookup(cells_of(head + (tail - head) * t[:, None], graph.origin, h))
+    ins = (idx >= 0) & (idx < graph.n)
+    if not ins.any():
+        return 0.0, None
+    last = first = int(np.argmax(ins))
+    for i in range(first + 1, n + 1):
+        if ins[i]:
+            last = i
+        elif i - last > 2:
+            break
+    return float(ins.mean()), float(t[last])
+
+
 def bone_seeds(graph, head, tail, r_snap=None):
     """Seed cells of one bone: solid cells on the segment; samples outside the solid snap to the
     nearest solid cell within r_snap. Returns (cells, start distances, number of snapped samples)."""

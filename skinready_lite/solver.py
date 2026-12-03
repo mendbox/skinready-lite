@@ -71,19 +71,23 @@ DEFAULTS = {
     # Helper joints with the real bone under them at the same point (glTF X_scaleCompensation) get
     # no weights, see weights.pass_through_bones().
     "pass_through_bones": True,
-    # A character made of closed pieces that touch (torso, arms, legs as separate shells): a bone
-    # that runs inside one piece only keeps its weight on the other pieces near the joint between
-    # them and nowhere else, see parts.isolation(). An arm that hangs against the ribs no longer
-    # pulls the side of the torso along.
-    "part_isolation": True,
-    "part_reach": 1.0,           # full weight within this many limb radii of the joint
-    "part_fade": 2.0,            # no weight beyond this many
-    "part_fill": 0.2,            # a row left with less than this takes the distance kernel of its own bones
+    # A root joint that carries the whole rig from the ground (no parent, one child, and that child
+    # branches: the hips) and lies mostly outside the mesh, between the legs, gets no weights. Its
+    # made-up length reaches into the pelvis, and the crotch would stay behind when the hips move.
+    "root_joint": True,
+    "root_inside": 0.5,          # share of the bone inside the solid from which it is a real bone
+    # Two limbs that touch in the rest pose (ankles, shoe collars, knees, a hand on the hip) are one
+    # piece in the voxel solid, and each takes a few percent of the other limb's bones: the inner
+    # side of an ankle stays behind with the other foot when the feet part. A vertex keeps only
+    # the bones within far_hops joints of its strongest bone in the deform hierarchy (thigh to
+    # thigh over the hips is 2, foot to foot is 6).
+    "far_bones": True,
+    "far_hops": 3,
 }
 # The solver before BEAT-B-PLAN section 10 (reference runs and the pure tests of the kernel path).
 LEGACY = {"field": "KERNEL", "limb_isolation": True, "rigid_mode": "SIZE", "snap_min_share": 0.0,
           "chain_links": False, "stray_end_bones": False, "pass_through_bones": False,
-          "part_isolation": False}
+          "part_isolation": False, "root_joint": False, "far_bones": False}
 STEP1 = dict(LEGACY, rigid_mode="LOOSE", snap_min_share=0.5)
 UNLIMITED = {"influence_limit": "UNLIMITED"}
 UNLIMITED_K, UNLIMITED_MIN_WEIGHT = 255, 0.001
@@ -126,7 +130,7 @@ def solve(meshes, bones, settings=None, body=None, closest_fn=None, progress=Non
         step(now[0], now[1])
 
     heads = np.asarray(bones["heads"], np.float64)
-    tails = np.asarray(bones["tails"], np.float64)
+    tails = np.array(bones["tails"], np.float64)           # a copy: made-up tails are cut below
     parents = np.asarray(bones["parents"], np.int64)
     deform = np.asarray(bones["deform"], bool) if cfg["deform_only"] else np.ones(len(heads), bool)
     n_bones = len(heads)
@@ -259,6 +263,43 @@ def solve(meshes, bones, settings=None, body=None, closest_fn=None, progress=Non
     tick("vertex_stencil", t0)
     pulse()
 
+    # ------------------------------------------------- bones that need the solid to be judged
+    if stray.any():
+        # The end of a bone whose child joints are all stray is made up (often the distance to the
+        # stray joint): it ends where it leaves the solid, the finger tip or the top of the head.
+        cut = []
+        for b in np.flatnonzero(weights.made_up_tails(parents, deform, stray)):
+            if lengths[b] <= 2.0 * h:
+                continue
+            _, t_end = geodesic.inside_run(graph, heads[b], tails[b])
+            if t_end is None:
+                keep = min(lengths[b], lengths[parents[b]]) if parents[b] >= 0 else lengths[b]
+            else:
+                keep = t_end * lengths[b]
+            keep = max(float(keep), 2.0 * h)
+            if keep < lengths[b]:
+                tails[b] = heads[b] + (tails[b] - heads[b]) * (keep / lengths[b])
+                lengths[b] = keep
+                cut.append(bones["names"][b])
+        if cut:
+            rep["made_up_tails"] = cut
+    rooted = np.zeros(n_bones, bool)
+    if cfg["root_joint"]:
+        n_kids = np.bincount(parents[parents >= 0], minlength=n_bones)
+        for b in dbones:
+            if parents[b] >= 0 or n_kids[b] != 1:
+                continue
+            c = int(np.flatnonzero(parents == b)[0])
+            if not deform[c] or n_kids[c] < 2:
+                continue
+            rooted[b] = geodesic.inside_run(graph, heads[b], tails[b])[0] < float(cfg["root_inside"])
+        if rooted.any() and (deform & ~rooted).any():
+            deform = deform & ~rooted
+            dbones = np.flatnonzero(deform)
+            rep["root_joints"] = [bones["names"][b] for b in np.flatnonzero(rooted)]
+        else:
+            rooted[:] = False
+
     # ------------------------------------------------------ distances per bone (5.4.1-5.4.3)
     dparents = weights.deform_parents(parents, deform)
     if cfg["reach_factor"] > 0:                      # 0 = no limit (prototype default, see notes)
@@ -316,6 +357,7 @@ def solve(meshes, bones, settings=None, body=None, closest_fn=None, progress=Non
     rep["bones_no_weight"] = [{"bone": bones["names"][b], "reason": "outside mesh"} for b in seedless]
     rep["bones_no_weight"] += [{"bone": bones["names"][b], "reason": "stray end bone"} for b in np.flatnonzero(stray)]
     rep["bones_no_weight"] += [{"bone": bones["names"][b], "reason": "helper joint"} for b in np.flatnonzero(passing)]
+    rep["bones_no_weight"] += [{"bone": bones["names"][b], "reason": "root joint"} for b in np.flatnonzero(rooted)]
 
     # -------------------------------------------------------------- fallback (5.4.4) + weights
     step(0.82, "Weights")
@@ -440,6 +482,12 @@ def solve(meshes, bones, settings=None, body=None, closest_fn=None, progress=Non
     if str(cfg["influence_limit"]) == "UNLIMITED":
         k_inf, w_min = UNLIMITED_K, min(w_min, UNLIMITED_MIN_WEIGHT)
     pulse()
+    if cfg["far_bones"]:
+        far = weights.bone_hops(dparents, deform)[np.argmax(w, axis=1)] > int(cfg["far_hops"])
+        far &= w > 0
+        rep["far_weight_nodes"] = int(far.any(1).sum())
+        w[far] = 0.0
+        del far
     w = weights.finish(w, k_inf, w_min, cfg["soft_limit"])
     del dist
     tick("weights", t0)

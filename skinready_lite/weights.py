@@ -56,6 +56,31 @@ def allowed_matrix(dparents, deform, hops=2):
     return allowed, bool(flat)
 
 
+def bone_hops(dparents, deform):
+    """Joints between every two deform bones along the deform hierarchy, (B, B) int32. Bones with
+    no parent hang on one virtual root, so two of them are 2 apart. Other bones: a large number."""
+    n = len(dparents)
+    deform = np.asarray(deform, bool)
+    big = np.int32(1 << 20)
+    hops = np.full((n + 1, n + 1), big, np.int32)          # index n = the virtual root
+    up = [int(dparents[b]) if dparents[b] >= 0 else n for b in range(n)]
+    for a in np.flatnonzero(deform):
+        d, p = 0, int(a)
+        while True:                                        # a and its ancestors, with their depth below a
+            hops[a, p] = d
+            if p == n or d > n:
+                break
+            d, p = d + 1, up[p]
+    for a in np.flatnonzero(deform):
+        anc = np.flatnonzero(hops[a] < big)                # through every common ancestor
+        via = hops[a, anc][:, None] + hops[:n, anc].T      # (ancestors of a, B)
+        hops[a, :n] = np.minimum(hops[a, :n], via.min(0))
+    out = hops[:n, :n]
+    out[~deform] = big
+    out[:, ~deform] = big
+    return out
+
+
 def isolation_mask(dist, allowed, k_near=8, pairwise=True):
     """Limb isolation on the k_near nearest bones of each vertex. Bones are taken in order of
     distance; a bone is kept only if it is allowed for the nearest bone and (pairwise=True) for
@@ -575,28 +600,51 @@ def layer_blend(own, body_at_closest, dist, snap):
 
 
 def stray_end_bones(heads, tails, parents, deform, height, far=0.1, same=1e-3):
-    """End bones that an importer left away from their chain, stacked in one place. A glTF rig whose
+    """Joints that an importer left away from their chain, stacked in one place. A glTF rig whose
     finger tip, toe tip and head top joints carry no usable position comes in with all of them at
-    one point inside the body, far from the hands and feet they belong to. Such bones hold no part
-    of the character, and as weight sources they take the body around them away from the spine.
-    A bone counts when it is a deform bone with a parent and no children, its head is farther than
-    far * height from its parent's segment, and its head lies within same * height of the head of
-    another such bone that has a different parent. Returns a bool array over all bones."""
+    one point inside the body (or at the origin of the armature), far from the hands and feet they
+    belong to. Such bones hold no part of the character, and as weight sources they take the body
+    around them away from the spine.
+    A bone counts when it is a deform bone with a parent, its head is farther than far * height
+    from its parent's segment, and its head lies within same * height of the head of another such
+    bone that has a different parent. A bone with children (a thumb root that lost its position
+    while the rest of the thumb kept theirs) counts only when its head is as far from the head of
+    its parent and from the head of every child: it is tied to nothing on either side.
+    Returns a bool array over all bones."""
     heads = np.asarray(heads, np.float64)
     tails = np.asarray(tails, np.float64)
     parents = np.asarray(parents, np.int64)
     n = len(heads)
     out = np.zeros(n, bool)
-    has_child = np.zeros(n, bool)
-    has_child[parents[parents >= 0]] = True
-    cand = [b for b in range(n) if deform[b] and parents[b] >= 0 and not has_child[b]]
+    kids = [[] for _ in range(n)]
+    for b in range(n):
+        if parents[b] >= 0:
+            kids[parents[b]].append(b)
+    lim = far * height
+    cand = [b for b in range(n) if deform[b] and parents[b] >= 0]
     cand = [b for b in cand if float(euclid_bone_distances(heads[b:b + 1], heads[parents[b]:parents[b] + 1],
-                                                           tails[parents[b]:parents[b] + 1])[0, 0]) > far * height]
+                                                           tails[parents[b]:parents[b] + 1])[0, 0]) > lim]
+    cand = [b for b in cand if not kids[b] or (
+        np.linalg.norm(heads[b] - heads[parents[b]]) > lim
+        and min(np.linalg.norm(heads[b] - heads[c]) for c in kids[b]) > lim)]
     for i, a in enumerate(cand):
         for b in cand[i + 1:]:
             if parents[a] != parents[b] and np.linalg.norm(heads[a] - heads[b]) <= same * height:
                 out[a] = out[b] = True
     return out
+
+
+def made_up_tails(parents, deform, stray):
+    """Bones whose end the importer had to make up because every child joint is a stray one (see
+    stray_end_bones): the last finger bone before a lost tip joint, the head under a lost head-top
+    joint. Such a bone points the right way but its length is the distance to the stray joint, or
+    any other number. deform: the deform bones that are left; stray: bool per bone.
+    Returns a bool array over all bones."""
+    parents = np.asarray(parents, np.int64)
+    n = len(parents)
+    n_kids = np.bincount(parents[parents >= 0], minlength=n)
+    n_stray = np.bincount(parents[(parents >= 0) & stray], minlength=n)
+    return np.asarray(deform, bool) & ~stray & (n_kids > 0) & (n_kids == n_stray)
 
 
 def pass_through_bones(heads, parents, deform, height, same=1e-3):
