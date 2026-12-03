@@ -49,7 +49,7 @@ def name(d, x, y, px, anchor="la"):
 
 
 def hero():
-    return crop_alpha(Image.open(os.path.join(FR, "hero_084.png")).convert("RGBA"))
+    return crop_alpha(Image.open(os.path.join(FR, "hero_120.png")).convert("RGBA"))
 
 
 def wide(W, H, fn):
