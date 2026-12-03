@@ -16,8 +16,8 @@ SkinReady Lite is a free, open-source Blender add-on that makes the skin weights
 
 ## What Lite does
 
-![SkinReady Lite skins a 13,751-vertex game character in one click, then the character waves](docs/media/skinready-lite-demo.gif)
-*Real SkinReady Lite output: Auto Skin on Quaternius' Adventurer (CC0, 13,751 vertices, its own rig) with the Lite settings, then a wave pose. First frame: the weights; then the arm, elbow and shoulder bending with no hand edits.*
+![SkinReady Lite skins a 9,509-vertex game character, then the character dances](docs/media/skinready-lite-demo.gif)
+*Real SkinReady Lite output: Auto Skin with the Lite settings on the character's own mesh (shipped weights removed), then a Mixamo dance played on the new weights, no weight painting. The rig is used as downloaded; only the dance's thumb curves are removed (this download's thumb root joints are broken), so the thumbs ride with the hands. First frame: the weights. Model: [Dancer girl](https://skfb.ly/6Rs7C) by vaess, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
 
 ### Works where bone heat fails
 
