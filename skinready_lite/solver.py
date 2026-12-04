@@ -91,6 +91,15 @@ DEFAULTS = {
     # thigh over the hips is 2, foot to foot is 6).
     "far_bones": True,
     "far_hops": 3,
+    # A patch of surface up to this share of the character height across whose vertices fall to a
+    # bone far from the bones all around it takes the bone of the surface around it, see
+    # weights.far_side(): finger tips side by side are one piece in the solid, and a few vertices
+    # of a nail tip went with the next finger and pulled out into a spike. 0 = off.
+    "far_patch": 0.015,
+    # A closed loose part up to this share of the character height across (a nail, a ring, a stud) whose
+    # vertices fall to bones more than far_hops apart goes as a whole to the one nearest to all of
+    # it, see weights.far_side(): a nail that reaches the next finger no longer splits. 0 = off.
+    "far_piece": 0.03,
 }
 # The solver before BEAT-B-PLAN section 10 (reference runs and the pure tests of the kernel path).
 LEGACY = {"field": "KERNEL", "limb_isolation": True, "rigid_mode": "SIZE", "snap_min_share": 0.0,
@@ -491,11 +500,12 @@ def solve(meshes, bones, settings=None, body=None, closest_fn=None, progress=Non
         k_inf, w_min = UNLIMITED_K, min(w_min, UNLIMITED_MIN_WEIGHT)
     pulse()
     if cfg["far_bones"]:
-        far = weights.bone_hops(dparents, deform)[np.argmax(w, axis=1)] > int(cfg["far_hops"])
-        far &= w > 0
-        rep["far_weight_nodes"] = int(far.any(1).sum())
-        w[far] = 0.0
-        del far
+        pieces = None                  # closed shells only: the open scraps of a cut-up scan keep the field
+        if len(uniq) > 1 and float(cfg["far_piece"]) > 0 and (loose_mode or chain_on or part_on):
+            pieces = np.flatnonzero(closed & (diag <= float(cfg["far_piece"]) * height))
+        rep["far_weight_nodes"], rep["far_pieces"], rep["far_patch_nodes"] = weights.far_cut(
+            w, dist, weights.bone_hops(dparents, deform), int(cfg["far_hops"]), inv, pieces,
+            np.concatenate(mesh_edges) if mesh_edges else None, pos, float(cfg["far_patch"]) * height)
     w = weights.finish(w, k_inf, w_min, cfg["soft_limit"])
     del dist
     tick("weights", t0)

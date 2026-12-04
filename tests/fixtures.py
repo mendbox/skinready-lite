@@ -302,6 +302,22 @@ def rigify_like(seg=12):
     return {"meshes": [_mesh("body", vt)], "bones": bones}
 
 
+def finger_nails(seg=12):
+    """mixamo_like with a nail on every finger but the thumbs: a small flat closed shell that lies on
+    the finger tip and reaches sideways to the next finger (0.1.1: half of it went with that
+    finger). "nails": (first vertex, count, prefix of the bone names of its finger) per nail."""
+    vt, bones = _humanoid(seg)
+    parts, nails, at = [vt], [], len(vt[0])
+    for side, sx in (("Left", 1.0), ("Right", -1.0)):
+        for fi in range(1, 5):
+            sv, st = sphere([0, 0, 0], 0.006, seg=8)
+            sv = sv * [1.6, 1.0, 0.35] + [0.879 * sx, 0.04 - 0.02 * fi + 0.006, 1.426]
+            parts.append((sv, st))
+            nails.append((at, len(sv), "mixamorig:%sHand%s" % (side, _FINGERS[fi])))
+            at += len(sv)
+    return {"meshes": [_mesh("body", join(parts))], "bones": bones, "nails": nails}
+
+
 def humanoid_sized(target_verts):
     """mixamo_like with the segment count chosen to land near target_verts (speed cases)."""
     seg = 12

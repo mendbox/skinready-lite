@@ -81,6 +81,100 @@ def bone_hops(dparents, deform):
     return out
 
 
+def far_side(w, dist, hops, far_hops=3, island=None, pieces=None, edges=None, pos=None, patch=0.0):
+    """Entries of w (V, B) that lie more than far_hops joints from the bone the row belongs to:
+    (V, B) bool; the islands that were given one bone as a whole; the rows of the patches that
+    were given the bone of the surface around them. A row belongs to its strongest bone, except:
+    Patches (edges (E, 2) between rows, pos (V, 3), patch = the largest size): rows joined by edges
+    whose bones are within far_hops of each other form regions. A region up to patch across that
+    borders a larger one belongs to the bone met most often across that border: thin parts fused
+    in the solid (finger tips side by side) share the field at their contact, and a few vertices
+    at a nail tip fall to the next finger and pull out into a spike when the fingers part.
+    Pieces (ids in island (V,) of the small loose parts): a piece whose rows belong to bones more
+    than far_hops apart (a loose nail that lies on one finger and reaches the next) goes as a
+    whole to the one of those bones that is nearest (dist, V x B, through the solid) to all its
+    rows."""
+    n = len(w)
+    top = np.argmax(w, axis=1)
+    moved = np.zeros(n, bool)
+    if edges is not None and pos is not None and patch > 0 and len(edges):
+        e = np.asarray(edges, np.int64)
+        same = hops[top[e[:, 0]], top[e[:, 1]]] <= far_hops
+        if not same.all():
+            reg = np.unique(islands(n, e[same]), return_inverse=True)[1]
+            n_reg = int(reg.max()) + 1
+            lo = np.full((n_reg, 3), np.inf)
+            hi = np.full((n_reg, 3), -np.inf)
+            np.minimum.at(lo, reg, pos)
+            np.maximum.at(hi, reg, pos)
+            small = np.linalg.norm(hi - lo, axis=1) <= patch
+            cross = e[~same]
+            cross = np.concatenate([cross, cross[:, ::-1]])          # (row of a patch, row of a larger region)
+            cross = cross[small[reg[cross[:, 0]]] & ~small[reg[cross[:, 1]]]]
+            if len(cross):
+                n_b = w.shape[1]
+                key, cnt = np.unique(reg[cross[:, 0]] * n_b + top[cross[:, 1]], return_counts=True)
+                order = np.lexsort((-cnt, key // n_b))               # per patch: the bone met most often first
+                first = np.unique(key[order] // n_b, return_index=True)[1]
+                bone = np.full(n_reg, -1, np.int64)
+                bone[key[order][first] // n_b] = key[order][first] % n_b
+                moved = bone[reg] >= 0
+                top[moved] = bone[reg[moved]]
+    whole = []
+    if island is not None and pieces is not None and len(pieces):
+        n_isl = int(island.max()) + 1
+        lo = np.full(n_isl, w.shape[1], np.int64)
+        hi = np.full(n_isl, -1, np.int64)
+        np.minimum.at(lo, island, top)
+        np.maximum.at(hi, island, top)
+        mixed = np.asarray(pieces, np.int64)
+        mixed = mixed[lo[mixed] != hi[mixed]]            # rows of the piece name more than one bone
+        if mixed.size:
+            order = np.argsort(island, kind="stable")
+            start = np.searchsorted(island[order], np.arange(n_isl + 1))
+            for i in mixed:
+                rows = order[start[i]:start[i + 1]]
+                cand = np.unique(top[rows])
+                if int(hops[np.ix_(cand, cand)].max()) <= far_hops:
+                    continue                              # neighbours in the skeleton: an ordinary blend
+                d = dist[np.ix_(rows, cand)].astype(np.float64)
+                d[~np.isfinite(d)] = 1e30
+                top[rows] = int(cand[np.argmin(d.mean(0))])
+                whole.append(int(i))
+    far = (hops[top] > far_hops) & (w > 0)
+    return far, np.array(whole, np.int64), np.flatnonzero(moved)
+
+
+def far_cut(w, dist, hops, far_hops=3, island=None, pieces=None, edges=None, pos=None, patch=0.0):
+    """Zero the far entries of w in place, see far_side(). A row of a patch or of a piece that is
+    left with nothing takes the mean of the rows next to it (patch) or of its piece that kept
+    something. Returns (rows that lost an entry, pieces given one bone, rows of patches)."""
+    far, whole, moved = far_side(w, dist, hops, far_hops, island, pieces, edges, pos, patch)
+    w[far] = 0.0
+    if moved.size:
+        for _ in range(8):                                # inwards from the border of the patch
+            empty = np.zeros(len(w), bool)
+            empty[moved] = w[moved].sum(1) <= 1e-12
+            if not empty.any():
+                break
+            e = np.asarray(edges, np.int64)
+            e = np.concatenate([e, e[:, ::-1]])
+            e = e[empty[e[:, 0]] & ~empty[e[:, 1]]]
+            if not len(e):
+                break
+            rows, at = np.unique(e[:, 0], return_inverse=True)
+            acc = np.zeros((len(rows), w.shape[1]), np.float64)
+            np.add.at(acc, at, w[e[:, 1]])
+            w[rows] = acc / np.maximum(np.bincount(at, minlength=len(rows)), 1)[:, None]
+    for i in whole:
+        rows = np.flatnonzero(island == i)
+        left = w[rows].sum(1)
+        empty = left <= 1e-6 * max(float(left.max()), 1e-30)
+        if empty.any() and not empty.all():
+            w[rows[empty]] = w[rows[~empty]].mean(0)
+    return int(far.any(1).sum()), int(len(whole)), int(moved.size)
+
+
 def isolation_mask(dist, allowed, k_near=8, pairwise=True):
     """Limb isolation on the k_near nearest bones of each vertex. Bones are taken in order of
     distance; a bone is kept only if it is allowed for the nearest bone and (pairwise=True) for
@@ -252,24 +346,26 @@ def node_edges(edges, node):
 
 
 def islands(n, edges):
-    """Connected component label per node (min-label propagation with pointer jumping)."""
+    """Connected component label per node: the smallest node index of its component. Trees are
+    joined root to root (the larger root under the smaller) and flattened by pointer jumping, so
+    the number of rounds grows with the logarithm of the size, not with the width of the mesh.
+    No ufunc.at: before NumPy 1.25 (Blender 4.2) it is some hundred times slower than indexing."""
     label = np.arange(n, dtype=np.int64)
     if len(edges) == 0:
         return label
-    a, b = edges[:, 0], edges[:, 1]
+    a, b = np.asarray(edges[:, 0], np.int64), np.asarray(edges[:, 1], np.int64)
     while True:
-        m = np.minimum(label[a], label[b])
-        new = label.copy()
-        np.minimum.at(new, a, m)
-        np.minimum.at(new, b, m)
-        while True:                     # pointer jumping
-            nn = new[new]
-            if np.array_equal(nn, new):
-                break
-            new = nn
-        if np.array_equal(new, label):
+        ra, rb = label[a], label[b]                 # roots: label is flat at this point
+        open_ = ra != rb
+        if not open_.any():
             return label
-        label = new
+        a, b, ra, rb = a[open_], b[open_], ra[open_], rb[open_]
+        label[np.maximum(ra, rb)] = np.minimum(ra, rb)   # any one of the smaller roots will do
+        while True:                                 # pointer jumping
+            nn = label[label]
+            if np.array_equal(nn, label):
+                break
+            label = nn
 
 
 def smooth(w, edges, iterations=2, factor=0.5, fixed=None, cols=16, keep_support=False, tick=None):
