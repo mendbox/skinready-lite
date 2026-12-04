@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Run ONE Blender of a given version in the background, under the memory guard, with a THROWAWAY user folder.
-# usage: bl.sh <42|45|53> <profile name> <blender args...>
+# usage: bl.sh <42|45|52|53> <profile name> <blender args...>
 # The user folder is tests/profiles/<profile name> (config, scripts, extensions): the owner's real Blender
 # configuration is never read or written.
 # Rules of this machine (24 GB, froze once): one background Blender at a time, every run under memguard.sh 6.
@@ -9,8 +9,9 @@ HERE=${0:A:h}
 case $1 in
   42) BL=$HOME/Applications/blender-versions/Blender-4.2.23.app/Contents/MacOS/Blender ;;
   45) BL=$HOME/Applications/blender-versions/Blender-4.5.14.app/Contents/MacOS/Blender ;;
+  52) BL=$HOME/Applications/blender-versions/Blender-5.2.5.app/Contents/MacOS/Blender ;;
   53) BL=/Applications/Blender.app/Contents/MacOS/Blender ;;
-  *) echo "version must be 42, 45 or 53" >&2; exit 2 ;;
+  *) echo "version must be 42, 45, 52 or 53" >&2; exit 2 ;;
 esac
 U="$HERE/profiles/$2"; shift 2
 mkdir -p "$U"
