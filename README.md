@@ -66,7 +66,7 @@ Blender counts a vertex once per sharp edge and UV seam, so a flat-shaded low-po
 
 ## Install (Blender 4.2 and newer)
 
-1. Download `skinready_lite-1.0.0.zip` from [Releases](https://github.com/mendbox/skinready-lite/releases/latest). **Do not unzip it.** Safari on macOS unzips downloads automatically: turn off "Open safe files after downloading" in Safari settings, or use another browser.
+1. Download `skinready_lite-1.0.1.zip` from [Releases](https://github.com/mendbox/skinready-lite/releases/latest). **Do not unzip it.** Safari on macOS unzips downloads automatically: turn off "Open safe files after downloading" in Safari settings, or use another browser.
 2. **Edit > Preferences > Get Extensions**, arrow menu at the top right, **Install from Disk**, pick the zip.
 3. In the 3D Viewport press `N` and open the **SkinReady Lite** tab.
 
