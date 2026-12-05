@@ -175,6 +175,275 @@ def far_cut(w, dist, hops, far_hops=3, island=None, pieces=None, edges=None, pos
     return int(far.any(1).sum()), int(len(whole)), int(moved.size)
 
 
+def bone_lineal(dparents, deform):
+    """(B, B) bool: the two deform bones are the same or one is an ancestor of the other in the
+    deform hierarchy. Bones on different branches (the two thighs, two fingers) are not."""
+    n = len(dparents)
+    out = np.zeros((n, n), bool)
+    for a in np.flatnonzero(np.asarray(deform, bool)):
+        p, d = int(a), 0
+        while p >= 0 and d <= n:
+            out[a, p] = out[p, a] = True
+            p, d = int(dparents[p]), d + 1
+    return out
+
+
+def _group_max(vals, group, n):
+    """Largest value per group (n groups, 0 where a group is empty). No ufunc.at: slow before NumPy 1.25."""
+    out = np.zeros(n, np.float64)
+    if len(vals):
+        order = np.argsort(group, kind="stable")
+        g = group[order]
+        first = np.flatnonzero(np.concatenate([[True], g[1:] != g[:-1]]))
+        out[g[first]] = np.maximum.reduceat(np.asarray(vals, np.float64)[order], first)
+    return out
+
+
+def leak_cut(w, edges, lineal=None, levels=(0.04, 0.08, 0.16), peak=4.0, home_share=0.25, tick=None):
+    """Weight that reached a place through a contact in the solid and not along the surface, cut in
+    place. Two limbs that touch in the rest pose (inner thighs) are one piece in the voxel solid,
+    and the field of one runs across the contact into the skin of the other: an island of that
+    bone's weight in the middle of the other limb, which pulls out into a bulge when the limbs
+    part. On the surface such an island is cut off from the rest of the bone's weight: every way
+    there over the mesh edges goes through far lower weights. Rule, per bone and level: the rows
+    where the bone's share is at least the level, joined by edges, form groups. A group is an
+    island when it holds less than home_share of the weight of the largest group in the same piece
+    of the mesh (rows joined by edges at all) and its largest share is at least peak times the
+    level; its rows are limited to the level below (to nothing under the lowest level). A loose
+    part whose only group is its own is left alone: it has its weights from the body next to it.
+    lineal (B, B) bool, see bone_lineal(): only rows whose strongest bone is on another branch of
+    the skeleton than the bone lose weight (a thigh on the other thigh, a finger on the next
+    finger); a bone and its parents or children meet at a joint and blend there in any shape.
+    Returns the number of rows that lost weight."""
+    n = len(w)
+    e = np.asarray(edges, np.int64) if edges is not None else np.empty((0, 2), np.int64)
+    if n == 0 or len(e) == 0:
+        return 0
+    total = w.sum(1)
+    scale = np.where(total > 1e-12, 1.0 / np.maximum(total, 1e-12), 0.0).astype(np.float32)
+    top = np.argmax(w, axis=1)
+    piece = np.unique(islands(n, e), return_inverse=True)[1]
+    n_piece = int(piece.max()) + 1
+    levels = sorted(float(x) for x in levels)
+    changed = np.zeros(n, bool)
+    for b in np.flatnonzero((w * scale[:, None] >= peak * levels[0]).any(0)):
+        col = w[:, b] * scale
+        rows = np.flatnonzero(col >= levels[0])
+        judged = top[rows] != b
+        if lineal is not None:
+            judged &= ~lineal[top[rows], b]
+        if not judged.any():
+            continue
+        m = rows.size
+        slot = np.full(n, -1, np.int64)
+        slot[rows] = np.arange(m)
+        se = slot[e]
+        se = se[(se >= 0).all(1)]
+        c = col[rows].astype(np.float64)
+        pc = piece[rows]
+        cap = np.full(m, np.inf)
+        below = 0.0
+        for lv in levels:
+            on = c >= lv
+            if not on.any():
+                break
+            grp = np.unique(islands(m, se[on[se].all(1)]), return_inverse=True)[1]
+            n_grp = int(grp.max()) + 1
+            mass = np.bincount(grp[on], weights=c[on], minlength=n_grp)
+            high = _group_max(c[on], grp[on], n_grp)
+            largest = _group_max(mass[grp[on]], pc[on], n_piece)           # per piece of the mesh
+            leak = on & judged & (mass[grp] < home_share * largest[pc]) & (high[grp] >= peak * lv)
+            cap[leak] = np.minimum(cap[leak], below)
+            below = lv
+        cut = c > cap
+        if cut.any():
+            r = rows[cut]
+            w[r, b] = cap[cut] * total[r]
+            changed[r] = True
+        if tick is not None:
+            tick()
+    return int(changed.sum())
+
+
+def surface_samples(pos, tris, spacing, max_div=48):
+    """Points on triangles (T, 3 node numbers) on a barycentric grid no wider than spacing:
+    (points (S, 3), triangle per point (S,), barycentric weights (S, 3)). A triangle no longer
+    than spacing gives its centre only."""
+    a, b, c = pos[tris[:, 0]], pos[tris[:, 1]], pos[tris[:, 2]]
+    longest = np.sqrt(np.maximum(np.maximum(((b - a) ** 2).sum(1), ((c - b) ** 2).sum(1)), ((a - c) ** 2).sum(1)))
+    longest[~np.isfinite(longest)] = 0.0
+    m = np.clip(np.ceil(longest / max(spacing, 1e-12)), 1, max_div).astype(np.int64)
+    pts, tri, bary = [], [], []
+    for mm in np.unique(m):
+        sel = np.flatnonzero(m == mm)
+        if mm == 1:
+            bw = np.full((1, 3), 1.0 / 3.0)
+        else:
+            i, j = np.meshgrid(np.arange(mm + 1), np.arange(mm + 1), indexing="ij")
+            keep = (i + j) <= mm
+            u, v = i[keep] / mm, j[keep] / mm
+            bw = np.stack([1.0 - u - v, u, v], 1)                          # (P, 3)
+        pts.append((a[sel][:, None, :] * bw[None, :, 0:1] + b[sel][:, None, :] * bw[None, :, 1:2]
+                    + c[sel][:, None, :] * bw[None, :, 2:3]).reshape(-1, 3))
+        tri.append(np.repeat(sel, len(bw)))
+        bary.append(np.tile(bw, (len(sel), 1)))
+    if not pts:
+        return np.empty((0, 3)), np.empty(0, np.int64), np.empty((0, 3))
+    return np.concatenate(pts), np.concatenate(tri), np.concatenate(bary)
+
+
+def nearest_samples(points, samples, cell, tick=None):
+    """For every point the nearest sample within one cell in each direction (so every sample
+    within `cell` is seen): (index (n,), -1 = none; squared distance (n,)). Samples are binned on
+    a grid of that cell size and the 27 cells around a point are searched; no tree, no point x
+    sample table."""
+    n = len(points)
+    best = np.full(n, -1, np.int64)
+    best_d = np.full(n, np.inf)
+    if n == 0 or len(samples) == 0:
+        return best, best_d
+    lo = np.minimum(points.min(0), samples.min(0)) - cell
+    pi = np.floor((points - lo) / cell).astype(np.int64)
+    si = np.floor((samples - lo) / cell).astype(np.int64)
+    dims = np.maximum(pi.max(0), si.max(0)) + 2
+    skey = (si[:, 0] * dims[1] + si[:, 1]) * dims[2] + si[:, 2]
+    order = np.argsort(skey, kind="stable")
+    skey = skey[order]
+    done = 0
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                key = ((pi[:, 0] + dx) * dims[1] + (pi[:, 1] + dy)) * dims[2] + (pi[:, 2] + dz)
+                a = np.searchsorted(skey, key, side="left")
+                cnt = np.searchsorted(skey, key, side="right") - a
+                act = np.flatnonzero(cnt > 0)
+                j = 0
+                while act.size:
+                    idx = order[a[act] + j]
+                    d = ((points[act] - samples[idx]) ** 2).sum(1)
+                    better = d < best_d[act]
+                    best[act[better]] = idx[better]
+                    best_d[act[better]] = d[better]
+                    j += 1
+                    act = act[cnt[act] > j]
+                    done += 1
+                    if tick is not None and done % 32 == 0:
+                        tick()
+    return best, best_d
+
+
+def closest_on_triangles(p, a, b, c):
+    """Closest point of triangle a-b-c to p, row by row: (barycentric weights (n, 3), distance (n,),
+    share of the offset that is along the triangle normal (n,), 0 for a point on the triangle)."""
+    ab, ac, ap = b - a, c - a, p - a
+    d00, d01, d11 = (ab * ab).sum(1), (ab * ac).sum(1), (ac * ac).sum(1)
+    d20, d21 = (ap * ab).sum(1), (ap * ac).sum(1)
+    den = d00 * d11 - d01 * d01
+    ok = den > 1e-30
+    v = np.where(ok, (d11 * d20 - d01 * d21) / np.where(ok, den, 1.0), -1.0)
+    wv = np.where(ok, (d00 * d21 - d01 * d20) / np.where(ok, den, 1.0), -1.0)
+    bary = np.stack([1.0 - v - wv, v, wv], 1)
+    out = (bary < 0).any(1)
+    if out.any():                                        # outside: the nearest point of the three edges
+        po = p[out]
+        cand = []
+        for i, (q0, q1) in enumerate(((a, b), (b, c), (c, a))):
+            e = q1[out] - q0[out]
+            t = np.clip(((po - q0[out]) * e).sum(1) / np.maximum((e * e).sum(1), 1e-30), 0.0, 1.0)
+            bw = np.zeros((len(po), 3))
+            bw[:, i], bw[:, (i + 1) % 3] = 1.0 - t, t
+            cand.append((((po - (q0[out] + e * t[:, None])) ** 2).sum(1), bw))
+        d3 = np.stack([x[0] for x in cand], 1)
+        pick = d3.argmin(1)
+        bary[out] = np.stack([x[1] for x in cand], 1)[np.arange(len(po)), pick]
+    off = p - (a * bary[:, 0:1] + b * bary[:, 1:2] + c * bary[:, 2:3])
+    dist = np.sqrt((off * off).sum(1))
+    nrm = np.cross(ab, ac)
+    nrm /= np.maximum(np.sqrt((nrm * nrm).sum(1, keepdims=True)), 1e-30)
+    up = np.abs((off * nrm).sum(1)) / np.maximum(dist, 1e-30)
+    return bary, dist, np.where(dist > 1e-30, up, 0.0)
+
+
+def piece_snap(w, pos, island, counts, diag, tri_nodes, h, snap, max_nodes, max_size, min_share=0.5,
+               max_diff=0.5, tick=None):
+    """A small loose piece of a mesh that lies on a larger surface of the same mesh (an armband on
+    the arm, the trim of a waistband, a strap, a patch) takes the weights of the surface under it,
+    in place: the two move together, and the skin no longer comes through the piece (or the piece
+    sinks into it) where the field gave them slightly different weights. The clothing-layer rule,
+    for the pieces of one mesh.
+    Pieces: islands of at most max_nodes nodes and max_size across; the surface: the triangles of
+    all the other islands. A piece is snapped when at least min_share of its nodes lie over that
+    surface: within 2 * snap of it and off it along its normal (more than 0.1 h away, and at least
+    half of the offset along the normal of the triangle under the node). A scrap of a cut-up skin
+    lies beside its neighbours, not over them, and keeps the field. And its own weights must
+    already be close to those under it (median L1 difference at most max_diff): an eye in its
+    socket or a tooth has a bone of its own, differs from the skin next to it and keeps its
+    weights. Within snap the weights are those of the closest point of the surface, up to
+    2 * snap they blend into the piece's own.
+    Returns (rows changed (n,), number of pieces snapped)."""
+    tri_nodes = np.asarray(tri_nodes, np.int64).reshape(-1, 3)
+    piece = (counts <= max_nodes) & (diag <= max_size)
+    none = np.empty(0, np.int64)
+    if not piece.any() or piece.all() or len(tri_nodes) == 0:
+        return none, 0
+    rows = np.flatnonzero(piece[island])
+    tris = tri_nodes[~piece[island[tri_nodes[:, 0]]]]
+    if len(tris) == 0 or rows.size == 0:
+        return none, 0
+    reach = 2.0 * snap
+    tp = pos[tris]                                                         # (T, 3, 3)
+    p_lo, p_hi = pos[rows].min(0) - reach, pos[rows].max(0) + reach
+    tris = tris[((tp.max(1) >= p_lo) & (tp.min(1) <= p_hi)).all(1)]
+    del tp
+    if len(tris) == 0:
+        return none, 0
+    sp, st, _ = surface_samples(pos, tris, h)
+    # one sample per cell of size h is enough to find the triangle under a node
+    fine = np.floor((sp - sp.min(0)) / h).astype(np.int64)
+    fd = fine.max(0) + 1
+    first = np.unique((fine[:, 0] * fd[1] + fine[:, 1]) * fd[2] + fine[:, 2], return_index=True)[1]
+    sp, st = sp[first], st[first]
+    if tick is not None:
+        tick()
+    best, best_d = nearest_samples(pos[rows], sp, reach, tick)
+    got = np.flatnonzero((best >= 0) & (best_d <= (reach + h) ** 2))
+    if got.size == 0:
+        return none, 0
+    r = rows[got]
+    corners = tris[st[best[got]]]
+    bary, d, up = closest_on_triangles(pos[r], pos[corners[:, 0]], pos[corners[:, 1]], pos[corners[:, 2]])
+    near = d <= reach
+    over = near & (d > 0.1 * h) & (up >= 0.5)
+    n_isl = len(counts)
+    pid = island[r]
+    lying = np.bincount(pid[over], minlength=n_isl) >= min_share * np.maximum(counts, 1)
+    keep = near & lying[pid]
+    r, corners, bary, d, pid = r[keep], corners[keep], bary[keep].astype(np.float32), d[keep], pid[keep]
+    if r.size == 0:
+        return none, 0
+    under = np.empty((r.size, w.shape[1]), np.float32)
+    for s0 in range(0, r.size, 20000):
+        sl = slice(s0, s0 + 20000)
+        under[sl] = normalize((w[corners[sl]] * bary[sl][:, :, None]).sum(1))
+        if tick is not None:
+            tick()
+    own = normalize(w[r])
+    diff = np.abs(own - under).sum(1)
+    # median difference per piece: rows sorted by piece, then by difference
+    order = np.lexsort((diff, pid))
+    sp_id = pid[order]
+    start = np.flatnonzero(np.concatenate([[True], sp_id[1:] != sp_id[:-1]]))
+    size = np.diff(np.concatenate([start, [len(order)]]))
+    close = np.zeros(n_isl, bool)
+    close[sp_id[start]] = diff[order][start + size // 2] <= max_diff
+    use = close[pid]
+    if not use.any():
+        return none, 0
+    r = r[use]
+    w[r] = layer_blend(own[use], under[use], d[use], snap)
+    return r, int(close.sum())
+
+
 def isolation_mask(dist, allowed, k_near=8, pairwise=True):
     """Limb isolation on the k_near nearest bones of each vertex. Bones are taken in order of
     distance; a bone is kept only if it is allowed for the nearest bone and (pairwise=True) for

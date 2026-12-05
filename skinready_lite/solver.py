@@ -100,11 +100,21 @@ DEFAULTS = {
     # vertices fall to bones more than far_hops apart goes as a whole to the one nearest to all of
     # it, see weights.far_side(): a nail that reaches the next finger no longer splits. 0 = off.
     "far_piece": 0.03,
+    # Weight of a bone that sits as an island in the skin of another limb, cut off on the surface
+    # from the bone's own skin (inner thighs that touch in the rest pose: 10 to 25 % of the other
+    # leg at mid thigh, a bulge when the legs part), is cut, see weights.leak_cut().
+    "leak_cut": True,
+    # A small loose piece of a mesh that lies on a larger surface of the same mesh (an armband, the
+    # trim of a waistband) takes the weights of the surface under it, see weights.piece_snap().
+    "piece_snap": True,
+    "piece_nodes": 0.05,         # a piece holds at most this share of all nodes
+    "piece_size": 0.25,          # and is at most this share of the character height across
+    "piece_diff": 0.5,           # and its own weights differ from those under it by at most this (L1)
 }
 # The solver before BEAT-B-PLAN section 10 (reference runs and the pure tests of the kernel path).
 LEGACY = {"field": "KERNEL", "limb_isolation": True, "rigid_mode": "SIZE", "snap_min_share": 0.0,
           "chain_links": False, "stray_end_bones": False, "pass_through_bones": False,
-          "part_isolation": False, "root_joint": False, "far_bones": False}
+          "part_isolation": False, "root_joint": False, "far_bones": False, "leak_cut": False, "piece_snap": False}
 STEP1 = dict(LEGACY, rigid_mode="LOOSE", snap_min_share=0.5)
 UNLIMITED = {"influence_limit": "UNLIMITED"}
 UNLIMITED_K, UNLIMITED_MIN_WEIGHT = 255, 0.001
@@ -506,6 +516,9 @@ def solve(meshes, bones, settings=None, body=None, closest_fn=None, progress=Non
         rep["far_weight_nodes"], rep["far_pieces"], rep["far_patch_nodes"] = weights.far_cut(
             w, dist, weights.bone_hops(dparents, deform), int(cfg["far_hops"]), inv, pieces,
             np.concatenate(mesh_edges) if mesh_edges else None, pos, float(cfg["far_patch"]) * height)
+    if cfg["leak_cut"]:
+        rep["leak_nodes"] = weights.leak_cut(w, np.concatenate(mesh_edges) if mesh_edges else None,
+                                             weights.bone_lineal(dparents, deform), tick=pulse)
     w = weights.finish(w, k_inf, w_min, cfg["soft_limit"])
     del dist
     tick("weights", t0)
@@ -631,6 +644,19 @@ def solve(meshes, bones, settings=None, body=None, closest_fn=None, progress=Non
             float(cfg["chain_similar"]), float(cfg["chain_repeat"]), float(cfg["chain_path"]),
             rider, 0.5 * (lo + hi), float(cfg["chain_grow"]))
         pulse()
+        # Hard Surface (rigid_all) gives every part one bone of its own: nothing is snapped there.
+        if cfg["piece_snap"] and len(uniq) > 1 and loose_mode and not cfg["rigid_all"]:
+            tp = time.perf_counter()
+            ok = (counts <= float(cfg["piece_nodes"]) * n_nodes) & ~chain & ~unreachable
+            rows, rep["snapped_pieces"] = weights.piece_snap(
+                w, pos, inv, np.where(ok, counts, n_nodes + 1), diag, tri_nodes, h, float(cfg["snap_distance"]) * h,
+                n_nodes, float(cfg["piece_size"]) * height, float(cfg["snap_min_share"]), float(cfg["piece_diff"]),
+                tick=pulse)
+            if rows.size:
+                w[rows] = weights.finish(w[rows], k_inf, w_min, False)
+            rep["snapped_piece_nodes"] = int(rows.size)
+            tm["piece_snap"] = time.perf_counter() - tp
+            t0 += time.perf_counter() - tp
         for li in np.flatnonzero(unreachable & ~chain):
             rows = np.flatnonzero(inv == li)
             c = pos[rows].mean(0, keepdims=True)

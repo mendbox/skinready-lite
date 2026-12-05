@@ -200,7 +200,7 @@ def main():
 
     # ------------------------------------------------------------------------------------------ what Lite is
     check("id, name and version", const.ADDON_ID == LITE_ID and const.ADDON_NAME == "SkinReady Lite"
-          and const.STORE_NAME == "SkinReady Lite - Auto Skinning for Blender" and const.VERSION == "1.0.2",
+          and const.STORE_NAME == "SkinReady Lite - Auto Skinning for Blender" and const.VERSION == "1.0.3",
           "%s %s %s" % (const.ADDON_ID, const.STORE_NAME, const.VERSION))
     check("operators: Auto Skin and Copy Report", hasattr(bpy.types, "SKINREADY_LITE_OT_auto_skin")
           and hasattr(bpy.types, "SKINREADY_LITE_OT_report_copy"))
@@ -248,14 +248,14 @@ def main():
     check("armature modifier and parent set", any(m.type == 'ARMATURE' and m.object == arm for m in objs[0].modifiers)
           and objs[0].parent == arm)
     meta = json.loads(objs[0].skinready_lite_meta or "{}")
-    check("meta record: Lite version, limit 4", meta.get("version") == "1.0.2" and str(meta.get("influence_limit")) == "4"
+    check("meta record: Lite version, limit 4", meta.get("version") == "1.0.3" and str(meta.get("influence_limit")) == "4"
           and meta.get("settings", {}).get("falloff") == 0.5, str(meta)[:120])
     check("summary names vertices and bones", "Weighted 1,298 vertices" in rep["summary"], rep["summary"])
     lay = draw(ui.SKINREADY_LITE_PT_report)
     check("report panel after a run", "Weighted 1,298" in lay.texts()
           and any(h.idname == "skinready_lite.report_copy" for h in lay.operators()), lay.texts())
     run(bpy.ops.skinready_lite.report_copy)
-    check("Copy Report text", ops_skin.LAST.get("text", "").startswith("SkinReady Lite 1.0.2"), ops_skin.LAST.get("text", "")[:60])
+    check("Copy Report text", ops_skin.LAST.get("text", "").startswith("SkinReady Lite 1.0.3"), ops_skin.LAST.get("text", "")[:60])
     w_exec = w.copy()
 
     # the worker-thread path of the panel, driven by hand
