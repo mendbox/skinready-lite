@@ -11,7 +11,7 @@ find "$PKG" -name __pycache__ -type d -prune -exec rm -rf {} +
 bl() { local x; for try in $(seq 1 240); do "$HERE/tests/bl.sh" 53 build "$@"; x=$?; [[ $x == 75 || $x == 137 ]] || return $x; sleep 60; done; return $x }   # 75/137: memory guard, wait
 bl --command extension build --source-dir "$PKG" --output-dir "$HERE/dist" || exit 1
 bl --command extension validate "$ZIP" || exit 1
-for f in LICENSE blender_manifest.toml __init__.py bind.py cleanup.py const.py geodesic.py harmonic.py io_groups.py io_mesh.py ops_skin.py parts.py props.py report.py solver.py ui.py util.py voxel.py weights.py; do
+for f in LICENSE blender_manifest.toml __init__.py bind.py cleanup.py const.py feedback.py geodesic.py harmonic.py io_groups.py io_mesh.py ops_skin.py parts.py props.py report.py solver.py ui.py util.py voxel.py weights.py; do
   unzip -l "$ZIP" | grep -q " $f\$" || { echo "MISSING in the zip: $f"; exit 1 }
 done
 # nothing of the full version's tools

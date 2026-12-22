@@ -6,6 +6,7 @@ import time
 
 from bpy.types import Panel
 
+from . import feedback
 from . import const, ops_skin, util
 
 OP = const.OPERATOR + "."
@@ -41,6 +42,7 @@ class SKINREADY_LITE_PT_main(_SkinreadyLitePanel, Panel):
     bl_label = "%s v%s" % (const.ADDON_NAME, const.VERSION)
     bl_idname = const.CLASS_PREFIX + "_PT_main"
 
+    @feedback.below
     def draw(self, context):
         layout = self.layout
         s = util.settings(context)
