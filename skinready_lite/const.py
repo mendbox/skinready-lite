@@ -35,4 +35,4 @@ FULL_URL = "https://mendbox.gumroad.com/l/skinready"
 LITE_LINE = ("Lite skins up to {:,} vertices per run with the Balanced settings. The full version has no limit "
              "(AI meshes, scans), presets, Test Pose, weight Cleanup and Engine Check.".format(LITE_MAX_VERTS))
 LITE_OVER = ("The selection has {:,} vertices. SkinReady Lite skins up to 15,000 per run. "
-             "The full version has no limit: mendbox.gumroad.com/l/skinready")
+             "The full version has no limit (see the panel).")

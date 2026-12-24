@@ -200,7 +200,7 @@ def main():
 
     # ------------------------------------------------------------------------------------------ what Lite is
     check("id, name and version", const.ADDON_ID == LITE_ID and const.ADDON_NAME == "SkinReady Lite"
-          and const.STORE_NAME == "SkinReady Lite - Auto Skinning for Blender" and const.VERSION == "1.0.4",
+          and const.STORE_NAME == "SkinReady Lite - Auto Skinning for Blender" and const.VERSION == "1.0.5",
           "%s %s %s" % (const.ADDON_ID, const.STORE_NAME, const.VERSION))
     check("operators: Auto Skin and Copy Report", hasattr(bpy.types, "SKINREADY_LITE_OT_auto_skin")
           and hasattr(bpy.types, "SKINREADY_LITE_OT_report_copy"))
@@ -231,7 +231,7 @@ def main():
     objs, arm = build(fixtures.capsule_chain())
     lay = draw(ui.SKINREADY_LITE_PT_main)
     check("panel: vertex count of the limit, full-version button", "1,298 of 15,000 vertices" in lay.texts()
-          and any(getattr(h, "url", "") == FULL_URL for h in lay.operators())
+          and "Full version: 50% off" in lay.texts() and not any(getattr(h, "url", "") == FULL_URL for h in lay.operators())
           and any(h.idname == "skinready_lite.auto_skin" for h in lay.operators()), lay.texts())
     check("panel: no setting but Armature", [a[1] for n, a, _k in lay.log if n == "prop"] == ["armature"]
           and "Pick or select" not in lay.texts(),
@@ -248,14 +248,14 @@ def main():
     check("armature modifier and parent set", any(m.type == 'ARMATURE' and m.object == arm for m in objs[0].modifiers)
           and objs[0].parent == arm)
     meta = json.loads(objs[0].skinready_lite_meta or "{}")
-    check("meta record: Lite version, limit 4", meta.get("version") == "1.0.4" and str(meta.get("influence_limit")) == "4"
+    check("meta record: Lite version, limit 4", meta.get("version") == "1.0.5" and str(meta.get("influence_limit")) == "4"
           and meta.get("settings", {}).get("falloff") == 0.5, str(meta)[:120])
     check("summary names vertices and bones", "Weighted 1,298 vertices" in rep["summary"], rep["summary"])
     lay = draw(ui.SKINREADY_LITE_PT_report)
     check("report panel after a run", "Weighted 1,298" in lay.texts()
           and any(h.idname == "skinready_lite.report_copy" for h in lay.operators()), lay.texts())
     run(bpy.ops.skinready_lite.report_copy)
-    check("Copy Report text", ops_skin.LAST.get("text", "").startswith("SkinReady Lite 1.0.4"), ops_skin.LAST.get("text", "")[:60])
+    check("Copy Report text", ops_skin.LAST.get("text", "").startswith("SkinReady Lite 1.0.5"), ops_skin.LAST.get("text", "")[:60])
     w_exec = w.copy()
 
     # the worker-thread path of the panel, driven by hand
@@ -294,11 +294,11 @@ def main():
     select(objs + [pad])
     text = ops_skin.Job().begin(bpy.context)
     check("one vertex over the limit (sum of the selection): refused", over == LIMIT + 1 and bool(text) and "15,000" in text
-          and "mendbox.gumroad.com/l/skinready" in text and "{:,}".format(over) in text, "%d %s" % (over, text))
+          and "see the panel" in text and "{:,}".format(over) in text, "%d %s" % (over, text))
     res, err = run(bpy.ops.skinready_lite.auto_skin)
     rep = last_report()
     check("operator over the limit: cancelled, message with the link, nothing changed", res == {'CANCELLED'}
-          and "15,000" in err and "gumroad" in err and bare(objs + [pad]) and rep is not None and not rep["ok"], err)
+          and "15,000" in err and "see the panel" in err and bare(objs + [pad]) and rep is not None and not rep["ok"], err)
     lay = draw(ui.SKINREADY_LITE_PT_main)
     check("panel over the limit says so", "over the Lite limit" in lay.texts().replace(" | ", " ")
           or "over the Lite" in lay.texts(), lay.texts())

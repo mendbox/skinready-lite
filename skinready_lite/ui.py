@@ -6,7 +6,7 @@ import time
 
 from bpy.types import Panel
 
-from . import feedback
+from . import feedback, upsell
 from . import const, ops_skin, util
 
 OP = const.OPERATOR + "."
@@ -87,7 +87,9 @@ class SKINREADY_LITE_PT_main(_SkinreadyLitePanel, Panel):
             row.operator(OP + "auto_skin", icon="MOD_ARMATURE")
         box = layout.box()
         wrapped(box, context, const.LITE_LINE, "INFO")
-        box.operator("wm.url_open", text="Get the full version", icon="URL").url = const.FULL_URL
+        upsell.draw_locked(layout, "Locked", "LOCKED",
+                           ("No Vertex Limit", "Presets", "Test Pose", "Weight Cleanup", "Engine Check"))
+        upsell.draw_full(layout)
 
 
 class SKINREADY_LITE_PT_report(_SkinreadyLitePanel, Panel):
@@ -112,3 +114,5 @@ class SKINREADY_LITE_PT_report(_SkinreadyLitePanel, Panel):
 
 
 classes = (SKINREADY_LITE_PT_main, SKINREADY_LITE_PT_report)
+classes = upsell.classes + classes
+
